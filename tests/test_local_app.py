@@ -673,6 +673,15 @@ class CollectorProcessContractTests(unittest.TestCase):
         self.assertEqual(arguments[-6:], ["--origin", "ICN", "--destination", "SIN", "--month", "2026-11"])
         self.assertFalse(self.popen.call_args.kwargs.get("shell", False))
 
+    def test_step_failure_reports_only_safe_context(self):
+        self.process.returncode = 1
+        self.process.communicate.return_value = ("", json.dumps(dict(
+            code="STEP_TIMEOUT", stage="달력 로딩", message="private-url")))
+        with self.assertRaises(app.AppError) as raised:
+            app.collect_leg(self.leg, self.root)
+        self.assertIn("[달력 로딩 / STEP_TIMEOUT]", raised.exception.message)
+        self.assertNotIn("private-url", raised.exception.message)
+
     def test_process_restriction_codes_reach_service_without_retry(self):
         self.process.returncode = 1
         for code in sorted(app.RESTRICTIONS):

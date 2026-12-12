@@ -79,6 +79,7 @@ function describeResponse(value: unknown) {
 }
 
 export interface CollectionOptions {
+  onStage?: (stage: string) => void;
   origin?: string;
   destination?: string;
   /** The localhost application only needs calendar data, never page/session artifacts. */
@@ -95,7 +96,9 @@ export async function collectMonth(month: string, headless = false, options: Col
   validateFutureMonth(month);
   const { origin = 'ICN', destination = 'JFK', captureArtifacts = true } = options;
   validateRoute(origin, destination);
+  options.onStage?.('Chrome 실행');
   const browser = await chromium.launch({ channel: 'chrome', headless });
+  options.onStage?.('새 창 준비');
   const context = await browser.newContext({
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width: 1440, height: 1100 },
   });
@@ -114,8 +117,10 @@ export async function collectMonth(month: string, headless = false, options: Col
     }
   });
   try {
+    options.onStage?.('공식 페이지 열기');
     await page.goto(SOURCE_URL, { waitUntil: 'domcontentloaded', timeout: 45_000 });
     await checkRestriction(page, blockedStatus);
+    options.onStage?.('조회 양식 확인');
     await page.locator('#bonusTripTypeLabel_OW').waitFor({ state: 'attached', timeout: 30_000 });
     const consent = page.getByRole('button', { name: '필수 쿠키만 허용', exact: true });
     try {
@@ -126,21 +131,25 @@ export async function collectMonth(month: string, headless = false, options: Col
       if (!(await page.getByRole('radio', { name: '편도', exact: true }).isVisible())) throw error;
     }
     await checkRestriction(page, blockedStatus);
+    options.onStage?.('현황 기준 시각 확인');
     const sourceUpdatedAt = parseSourceUpdatedAt(await page.locator('body').innerText());
     await page.locator('#bonusTripTypeLabel_OW').click();
     if (!(await page.locator('#bonusTripType_OW').isChecked())) {
       throw new CollectionError('STRUCTURE_CHANGED', '편도 선택 상태를 확인하지 못했습니다.');
     }
+    options.onStage?.('출발지 입력');
     await page.getByRole('button', { name: 'From 출발지', exact: true }).click();
     // The observed autocomplete requires per-key events; fill alone did not show
     // candidates. Preserve the verified UI entry method for every airport code.
     await page.getByRole('combobox', { name: '출발지 검색', exact: true }).pressSequentially(origin, { delay: 60 });
     await page.getByRole('option', { name: new RegExp(`^${origin}\\b`, 'u') }).click();
     await checkRestriction(page, blockedStatus);
+    options.onStage?.('도착지 입력');
     await page.getByRole('button', { name: 'To 도착지', exact: true }).click();
     await page.getByRole('combobox', { name: '도착지 검색', exact: true }).pressSequentially(destination, { delay: 60 });
     await page.getByRole('option', { name: new RegExp(`^${destination}\\b`, 'u') }).click();
     await checkRestriction(page, blockedStatus);
+    options.onStage?.('월 선택');
     await page.locator('#seatCalendarBtn').click();
     const [year, number] = month.split('-');
     await page.getByRole('group', { name: year, exact: true }).getByRole('button', { name: `${Number(number)}월`, exact: true }).click();
@@ -148,6 +157,7 @@ export async function collectMonth(month: string, headless = false, options: Col
     await checkRestriction(page, blockedStatus);
 
     // A single monthly search. There is no day-by-day navigation or direct API client.
+    options.onStage?.('달력 로딩');
     const responseObservation = captureArtifacts ? page.waitForResponse(
       (response) => new URL(response.url()).pathname === OBSERVED_RESPONSE_PATH,
       { timeout: 25_000 },
@@ -168,6 +178,7 @@ export async function collectMonth(month: string, headless = false, options: Col
     }
     await filter.getByRole('button', { name: '닫기', exact: true }).click();
     const html = await dialog.evaluate((element) => element.outerHTML);
+    options.onStage?.('달력 분석');
     const data = parseCalendarHtml(html, {
       origin, destination, month, sourceUpdatedAt, collectedAt: new Date().toISOString(),
     });

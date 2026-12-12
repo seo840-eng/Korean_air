@@ -411,10 +411,12 @@ def collect_leg(leg, root=ROOT):
         stop_owned_process(process)
         try:
             payload = json.loads(stderr.strip().splitlines()[-1])
+            stage = payload.get("stage", "")
             code = payload.get("code", "COLLECTION_FAILED")
             if not isinstance(code, str):
                 code = "COLLECTION_FAILED"
         except (ValueError, IndexError, AttributeError):
+            stage = ""
             code = "COLLECTION_FAILED"
         messages = {
             "ACCESS_RESTRICTED": "대한항공에서 접속을 제한해 조회를 멈췄어요. 저장된 결과가 있다면 그대로 보여드려요.",
@@ -424,7 +426,18 @@ def collect_leg(leg, root=ROOT):
             "UNSUPPORTED_ROUTE": "대한항공에서 이 노선의 좌석 정보를 찾지 못했어요.",
             "MONTH_OUT_OF_RANGE": "조회할 수 있는 기간 안에서 달을 선택해 주세요.",
         }
-        raise AppError(code if isinstance(code, str) else "COLLECTION_FAILED", messages.get(code, "좌석 정보를 가져오지 못했어요. 좌석이 없다는 뜻은 아니에요. 이전에 저장한 결과는 그대로 남아 있어요."))
+        messages.update({
+            "STEP_TIMEOUT": "화면 응답 대기 시간이 지났어요.",
+            "NETWORK_ERROR": "Chrome에서 페이지에 연결하지 못했어요.",
+            "BROWSER_CLOSED": "조회 중 브라우저 연결이 종료됐어요.",
+            "STRUCTURE_CHANGED": "공식 화면의 구성이나 선택 상태를 확인하지 못했어요.",
+        })
+        if not isinstance(stage, str) or not re.fullmatch(r"[가-힣 ]{2,20}|Chrome 실행", stage):
+            stage = "단계 미확인"
+        if not re.fullmatch(r"[A-Z_]{2,48}", code):
+            code = "COLLECTION_FAILED"
+        raise AppError(code, f"[{stage} / {code}] " + messages.get(code, "좌석 정보를 가져오지 못했어요. 좌석이 없다는 뜻은 아니에요."))
+
     try:
         return validate_calendar(json.loads(stdout)["calendar"], leg)
     except (ValueError, KeyError, TypeError):

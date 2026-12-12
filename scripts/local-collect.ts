@@ -3,6 +3,7 @@ import { CalendarParseError } from '../src/parser.js';
 
 // Private bridge for the Python localhost server. One explicit call means one
 // anonymous, headed, one-way monthly search. Cache/locking belongs to that server.
+let stage: string | undefined;
 const args = process.argv.slice(2);
 
 try {
@@ -21,14 +22,19 @@ try {
   }
   const result = await collectMonth(values.get('--month')!, false, {
     origin: values.get('--origin')!, destination: values.get('--destination')!, captureArtifacts: false,
+    onStage: value => { stage = value; },
   });
   process.stdout.write(JSON.stringify({ calendar: result.data }) + '\n');
 } catch (error) {
   // Never forward browser exception text: it may include URLs or page contents.
-  const code = error instanceof CollectionError || error instanceof CalendarParseError ? error.code : 'COLLECTION_FAILED';
+  const code = error instanceof CollectionError || error instanceof CalendarParseError ? error.code
+    : error instanceof Error && error.name === 'TimeoutError' ? 'STEP_TIMEOUT'
+    : error instanceof Error && /net::ERR_/.test(error.message) ? 'NETWORK_ERROR'
+    : error instanceof Error && /has been closed|Target closed/.test(error.message) ? 'BROWSER_CLOSED'
+    : 'COLLECTION_FAILED';
   const message = error instanceof CollectionError ? error.message
     : error instanceof CalendarParseError ? '공개 달력의 표시 형식을 확인할 수 없어 값을 저장하지 않았습니다.'
     : '공개 달력 조회를 완료하지 못했습니다. 공항 코드와 조회 가능 월을 확인하세요. 자동 재시도는 하지 않습니다.';
-  process.stderr.write(JSON.stringify({ code, message }) + '\n');
+  process.stderr.write(JSON.stringify({ code, message, stage }) + '\n');
   process.exitCode = 1;
 }

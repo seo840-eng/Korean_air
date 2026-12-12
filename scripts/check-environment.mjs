@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +45,14 @@ if (!args.includes('--prerequisites') && !failed) {
     let browser;
     try {
       browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: 15_000 });
+      await browser.close();
+      console.log('오프라인 검사 중 Chrome 창이 잠시 열렸다가 자동으로 닫힙니다.');
+      browser = await chromium.launch({ channel: 'chrome', headless: false, timeout: 15_000 });
+      const page = await browser.newPage({ offline: true, javaScriptEnabled: false, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+      const sample = readFileSync(new URL('../tests/fixtures/public-calendar-icn-jfk-2027-04.html', import.meta.url), 'utf8');
+      await page.setContent('<h1>오프라인 검사 · 과거 예시 자료</h1>' + sample, { timeout: 10000 });
+      const days = await page.locator('td[id^="day_"]').count();
+      check(days === 30, `오프라인 달력 검사 · ${days}/30일`);
       check(true, `Google Chrome ${browser.version()} 실행 확인`);
     } catch {
       check(false, 'Google Chrome을 실행하지 못했어요. Chrome 설치 여부와 회사 PC의 실행 제한을 확인해 주세요.');
